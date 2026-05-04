@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SNAKE PLANET HER EDITION</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
+        #ui {
+            position: absolute; top: 20px; left: 20px; color: #ff00ff;
+            font-size: 24px; text-shadow: 0 0 10px #ff00ff; pointer-events: none;
+        }
+        #instructions {
+            position: absolute; bottom: 20px; width: 100%; text-align: center;
+            color: rgba(255,255,255,0.5); font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">PUNTI: <span id="score">0</span><br><small id="foodName">CERCA: CAROTA</small></div>
+    <div id="instructions">Usa le FRECCE per curvare • Atmosfera ispirata a Doja Cat</div>
+
+    <!-- Carichiamo Three.js da CDN -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- CONFIGURAZIONE ---
+        let score = 0;
+        const foodTypes = [
+            { name: "CAROTA", color: 0xffa500, type: 'veg' },
+            { name: "BROCCOLO", color: 0x228b22, type: 'veg' },
+            { name: "MELANZANA", color: 0x800080, type: 'veg' },
+            { name: "BISTECCA", color: 0x8b0000, type: 'meat' },
+            { name: "POLLO", color: 0xf5deb3, type: 'meat' },
+            { name: "SALSICCIA", color: 0xff6347, type: 'meat' },
+            { name: "BAGUETTE", color: 0xd2b48c, type: 'carb' },
+            { name: "PASTA", color: 0xffd700, type: 'carb' },
+            { name: "TORTA CHOCO-VANILLA", color: 0x4b3621, type: 'carb' }
+        ];
+        let currentFoodIndex = 0;
+
+        // --- SCENA E CAMERA ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050010);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // --- ATMOSFERA PLANET HER (Nebulosa e Luci) ---
+        const ambientLight = new THREE.AmbientLight(0x404040, 2); 
+        scene.add(ambientLight);
+
+        const pinkLight = new THREE.PointLight(0xff00ff, 10, 100);
+        pinkLight.position.set(10, 10, 10);
+        scene.add(pinkLight);
+
+        const blueLight = new THREE.PointLight(0x00ffff, 10, 100);
+        blueLight.position.set(-10, -10, 10);
+        scene.add(blueLight);
+
+        // Stelle di sfondo
+        const starGeo = new THREE.BufferGeometry();
+        const starCount = 5000;
+        const posArray = new Float32Array(starCount * 3);
+        for(let i=0; i<starCount*3; i++) posArray[i] = (Math.random() - 0.5) * 100;
+        starGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        const starMat = new THREE.PointsMaterial({ size: 0.05, color: 0xffffff });
+        const stars = new THREE.Points(starGeo, starMat);
+        scene.add(stars);
+
+        // --- LOGICA SERPENTE ---
+        const snakeSegments = [];
+        const segmentGeometry = new THREE.SphereGeometry(0.4, 32, 32);
+        const snakeMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0xff00ff, 
+            metalness: 0.8, 
+            roughness: 0.2,
+            emissive: 0x220022
+        });
+
+        let head = new THREE.Mesh(segmentGeometry, snakeMaterial);
+        scene.add(head);
+        snakeSegments.push(head);
+
+        // Parametri movimento
+        let angle = 0;
+        let speed = 0.08; // Più lento e fluido come richiesto
+        let rotationSpeed = 0.05;
+        const positions = []; // Storico posizioni per il corpo
+
+        // --- CIBO ---
+        let foodObj;
+        function createFood() {
+            if(foodObj) scene.remove(foodObj);
+            
+            const data = foodTypes[currentFoodIndex];
+            document.getElementById('foodName').innerText = "CERCA: " + data.name;
+            
+            // Creiamo una forma diversa in base al tipo di cibo
+            let geo;
+            if(data.type === 'veg') geo = new THREE.ConeGeometry(0.4, 1, 16);
+            else if(data.type === 'meat') geo = new THREE.CapsuleGeometry(0.3, 0.5, 4, 8);
+            else geo = new THREE.BoxGeometry(0.6, 0.6, 0.6);
+
+            const mat = new THREE.MeshStandardMaterial({ 
+                color: data.color, 
+                emissive: data.color, 
+                emissiveIntensity: 0.5 
+            });
+            
+            foodObj = new THREE.Mesh(geo, mat);
+            foodObj.position.set(
+                (Math.random() - 0.5) * 20,
+                (Math.random() - 0.5) * 15,
+                0
+            );
+            scene.add(foodObj);
+        }
+        createFood();
+
+        // --- CONTROLLI ---
+        const keys = {};
+        window.addEventListener('keydown', (e) => keys[e.code] = true);
+        window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        // --- LOOP DI GIOCO ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Rotazione serpente
+            if (keys['ArrowLeft']) angle += rotationSpeed;
+            if (keys['ArrowRight']) angle -= rotationSpeed;
+
+            // Movimento testa
+            head.position.x += Math.cos(angle) * speed;
+            head.position.y += Math.sin(angle) * speed;
+
+            // Limiti schermo (avvolgimento spaziale)
+            if(Math.abs(head.position.x) > 25) head.position.x *= -0.9;
+            if(Math.abs(head.position.y) > 15) head.position.y *= -0.9;
+
+            // Salvataggio posizioni per il corpo fluente
+            positions.unshift({x: head.position.x, y: head.position.y});
+            if(positions.length > 500) positions.pop();
+
+            // Aggiornamento segmenti corpo
+            for(let i = 1; i < snakeSegments.length; i++) {
+                const posIndex = i * 12; // Distanza tra i segmenti
+                if(positions[posIndex]) {
+                    snakeSegments[i].position.x = positions[posIndex].x;
+                    snakeSegments[i].position.y = positions[posIndex].y;
+                }
+            }
+
+            // Collisione Cibo
+            const dist = head.position.distanceTo(foodObj.position);
+            if(dist < 0.8) {
+                score += 10;
+                document.getElementById('score').innerText = score;
+                
+                // Aggiungi pezzo al serpente
+                const newSeg = new THREE.Mesh(segmentGeometry, snakeMaterial);
+                scene.add(newSeg);
+                snakeSegments.push(newSeg);
+
+                // Cambia cibo
+                currentFoodIndex = (currentFoodIndex + 1) % foodTypes.length;
+                createFood();
+            }
+
+            // Animazione sfondo e cibo
+            foodObj.rotation.x += 0.02;
+            foodObj.rotation.y += 0.02;
+            stars.rotation.z += 0.0005;
+
+            // Camera segue leggermente
+            camera.position.x = head.position.x * 0.5;
+            camera.position.y = head.position.y * 0.5;
+            camera.position.z = 15;
+            camera.lookAt(head.position.x * 0.2, head.position.y * 0.2, 0);
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Resize finestra
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
